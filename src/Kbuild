@@ -1,1 +1,1 @@
-obj - m := hp - wmi.o
+obj-m := hp-wmi.o

@@ -155,7 +155,7 @@ enum hp_wmi_commandtype {
 	HPWMI_SYSTEM_DEVICE_MODE	= 0x40,
 	HPWMI_THERMAL_PROFILE_QUERY	= 0x4c,
 
-    HPWMI_CALL_LED_SET = 0x2000e, 
+    HPWMI_CALL_LED_SET = 2, 
     // i think? probably idk. i would be sad if this is not it. 
     // It could also be swapped, commandtype could be 2, and hp_wmi_command ne this number.
 };
@@ -193,6 +193,7 @@ enum hp_wmi_command {
 	HPWMI_WRITE	= 0x02,
 	HPWMI_ODM	= 0x03,
 	HPWMI_GM	= 0x20008,
+	HPWMI_CALL_LED = 0x2000e,
 };
 
 enum hp_wmi_hardware_mask {
@@ -254,6 +255,15 @@ enum hp_thermal_profile {
 	HP_THERMAL_PROFILE_DEFAULT		= 0x01,
 	HP_THERMAL_PROFILE_COOL			= 0x02,
 	HP_THERMAL_PROFILE_QUIET		= 0x03,
+};
+
+#define HP_CALL_LED_BYTE_COUNT 3
+
+enum hp_call_led_state {
+    HP_CALL_LED_OFF = 0,
+    HP_CALL_LED_ON = 1,
+    HP_CALL_LED_BLINK = 2,
+    HP_CALL_LED_PULSE = 3
 };
 
 #define IS_HWBLOCKED(x) ((x & HPWMI_POWER_FW_OR_HW) != HPWMI_POWER_FW_OR_HW)
@@ -607,6 +617,36 @@ static int omen_get_thermal_policy_version(void)
 
 	return buffer[3];
 }
+    
+/**
+ * hp_wmi_set_call_led - Set the calling LED states
+ * @answer: Call answer state (0/1)
+ * @decline: Call end/decline state (0/1)  
+ * @share: Share/present state (0/1)
+ * @led_state: LED state (0-3)
+ * @freq: Frequency for blinking/pulsing (0-255)
+ *
+ * Returns 0 on success, negative error code on failure
+ */
+static int hp_wmi_set_call_led(bool answer, bool decline, bool share,
+                              enum hp_call_led_state led_state, u8 freq)
+{
+    u8 buffer[HP_CALL_LED_BYTE_COUNT] = {0};
+    
+    // Byte 0: Control bits
+    buffer[0] = (answer ? BIT(0) : 0) |
+                (decline ? BIT(1) : 0) |
+                (share ? BIT(2) : 0);
+                
+    // Byte 1: LED state
+    buffer[1] = led_state & 0x3; // Only use bottom 2 bits
+    
+    // Byte 2: Frequency
+    buffer[2] = freq;
+
+    return hp_wmi_perform_query(HPWMI_CALL_LED_SET, HPWMI_CALL_LED,
+                              buffer, sizeof(buffer), 0);
+}
 
 static int omen_thermal_profile_get(void)
 {
@@ -916,12 +956,45 @@ static int camera_shutter_input_setup(void)
 	return err;
 }
 
+static ssize_t call_led_show(struct device *dev, struct device_attribute *attr,
+                            char *buf)
+{
+    // Return current LED state - you may want to cache this
+    return sysfs_emit(buf, "Usage: answer decline share led_state frequency\n");
+}
+
+static ssize_t call_led_store(struct device *dev, struct device_attribute *attr,
+                             const char *buf, size_t count)
+{
+    bool answer, decline, share;
+    unsigned int led_state, freq;
+    int ret;
+
+    ret = sscanf(buf, "%d %d %d %u %u",
+                 &answer, &decline, &share,
+                 &led_state, &freq);
+    
+    if (ret != 5)
+        return -EINVAL;
+        
+    if (led_state > HP_CALL_LED_PULSE)
+        return -EINVAL;
+
+    ret = hp_wmi_set_call_led(answer, decline, share, 
+                             led_state, freq);
+    if (ret)
+        return ret;
+
+    return count;
+}
+
 static DEVICE_ATTR_RO(display);
 static DEVICE_ATTR_RO(hddtemp);
 static DEVICE_ATTR_RW(als);
 static DEVICE_ATTR_RO(dock);
 static DEVICE_ATTR_RO(tablet);
 static DEVICE_ATTR_RW(postcode);
+static DEVICE_ATTR_RW(call_led);
 
 static struct attribute *hp_wmi_attrs[] = {
 	&dev_attr_display.attr,
@@ -930,6 +1003,7 @@ static struct attribute *hp_wmi_attrs[] = {
 	&dev_attr_dock.attr,
 	&dev_attr_tablet.attr,
 	&dev_attr_postcode.attr,
+    &dev_attr_call_led.attr,
 	NULL,
 };
 ATTRIBUTE_GROUPS(hp_wmi);
