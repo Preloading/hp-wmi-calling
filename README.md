@@ -9,9 +9,12 @@ I'm stealing a lot of this from https://github.com/pelrun/hp-omen-linux-module/,
 
 Also, since I do not know how to write C, A lot of this was written with the power of Github Copilot, maybe later i'll rewrite it better & w/o AI. Sorry (._.) (feel free to rewrite this!)
 
+I no longer use this laptop on a daily basis so this probably wont be maintained at all
+
 Installation is the same as the github link above.
 
 ## Some technical details
+iirc, I managed to figure out the details mostly without AI, but it's simple enough.
 Data sent:
 
 Byte 0: Bits
